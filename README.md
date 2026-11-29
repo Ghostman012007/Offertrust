@@ -37,8 +37,7 @@
 18. [Available Scripts](#18-available-scripts)
 19. [CI/CD Pipeline](#19-cicd-pipeline)
 20. [Deployment](#20-deployment)
-21. [Known Advisories & Mitigations](#21-known-advisories--mitigations)
-22. [3-Minute Demo Script](#22-3-minute-demo-script)
+21. [3-Minute Demo Script](#21-3-minute-demo-script)
 
 ---
 
@@ -65,6 +64,16 @@ Recruitment fraud is a **bilateral threat** affecting both sides of the hiring p
 | **Consent-First Privacy**            | HR reviewers see zero compensation data until the candidate explicitly grants field-level access. Revocation is instant and fail-closed.                                 |
 | **Due-Process Governance**           | Blacklisting requires cryptographically locked evidence bundles, qualifying deterministic proof, separation-of-duties enforcement, and built-in candidate appeal rights. |
 | **Multi-Layer Forensics**            | Combines structural PDF analysis, Cloud Vision OCR, Gemini AI extraction, and verified employer ground truth into a single pipeline.                                     |
+
+### Problem Statement Alignment Matrix
+
+| Requirement Area                  | Implementation Highlights                                                                                                            | Key Files                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| **Candidate Portal**              | Verified registration/profile, private PDF vault, SHA-256 & CTC breakdown, PDF download, field-level consent, notifications, appeals | `src/app/(dashboard)/offers/`, `consent/`, `appeals/`, `dashboard/`              |
+| **HR & Company Portal**           | Corporate domain DNS TXT verification, Platform Admin approval, HR invites, consent-gated review, ground-truth offer API             | `src/components/companies/`, `consent/HrConsentPanel.tsx`, `api/company-offers/` |
+| **Offer Verification System**     | PDF magic-byte & structural forensics, OCR fallback, Gemini extraction, duplicate shingling, deterministic CTC & ground-truth match  | `src/lib/forensics/`, `src/lib/verification/`, `src/lib/offers/`                 |
+| **Zero Confidential Leaks**       | Client Firestore & Storage deny-all rules, HttpOnly session cookies, fail-closed consent projection, immutable access audit logs     | `firestore.rules`, `storage.rules`, `src/lib/consent/service.ts`                 |
+| **Fraud & Blacklist Due Process** | `.eml` SPF/DKIM/DMARC forensics, verified company attestations, SHA-256 locked Evidence Bundles, separation of duties, appeals       | `src/lib/evidence/`, `src/components/evidence/`, `src/components/admin/`         |
 
 ---
 
@@ -116,7 +125,7 @@ flowchart TB
 - **Structural PDF Forensics** — `pdf-lib` inspects producer/creator metadata, font diversity, baseline offsets, and suspicious whiteout/overlay rectangles.
 - **Bounded OCR Fallback** — Google Cloud Vision processes up to 5 pages (15s timeout) when embedded text extraction is insufficient.
 - **Prompt-Injection-Hardened AI Extraction** — Gemini 2.5 Flash extracts compensation fields with untrusted text wrapped in `<UNTRUSTED_DOCUMENT_TEXT>` delimiters.
-- **Deterministic CTC Verification** — Independent arithmetic checks (`base + hra + allowances + employerPf` vs stated totals), words-vs-numbers consistency, and verified company ground-truth matching.
+- **Deterministic CTC Verification** — Independent arithmetic checks (`fixedTotal + variableCompensation + annualizedEquity` vs `statedTotalCtc`, where `fixedTotal` uses `base + hra + allowances + employerPf` or `statedFixedCtc`), words-vs-numbers consistency, multi-year equity inflation detection, statutory INR PF ratio checks, and verified company ground-truth matching.
 - **Near-Duplicate Detection** — Text shingling identifies semantically similar documents across submissions.
 
 ### Privacy & Consent
@@ -136,7 +145,7 @@ flowchart TB
 ### Enterprise Features
 
 - **DNS TXT Domain Verification** — Companies prove domain ownership before anchoring ground-truth offers.
-- **Platform Admin Governance** — Review/approve company applications, manage user status (self-suspension blocked), provision company admins.
+- **Platform Admin Governance** — Review/approve company applications, provision company admins, manage user account status via Admin APIs (self-suspension blocked), and adjudicate evidence bundles, blacklists, and appeals.
 - **HR Invite System** — Company Admins invite HR members; membership revocation triggers refresh token revocation.
 
 ---
@@ -201,20 +210,29 @@ src/lib/
 └── rate-limit.ts            # Sliding-window in-memory rate limiter with bounded bucket eviction
 ```
 
-### API Routes (35 Route Handlers)
+### API Routes (35 Route Files / 45 HTTP Handlers)
 
-All 35 API route handlers follow consistent patterns: CSRF origin validation → rate limiting → Firebase Admin token verification → RBAC permission check → Zod schema validation → business logic → sanitized error response.
+All 35 API route files follow consistent defense-in-depth patterns: CSRF origin validation → sliding-window rate limiting → Firebase Admin token verification → RBAC permission check → Zod `.strict()` schema validation → business logic → sanitized error response.
+
+| Domain                        | Endpoints                                                                                                                                                                                                                                      | Methods                 |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| **Auth & Health**             | `/api/health`, `/api/auth/client-config`, `/api/auth/register`, `/api/auth/session`, `/api/auth/logout`, `/api/auth/me`, `/api/users/[uid]`                                                                                                    | `GET`, `POST`, `PATCH`  |
+| **Companies & Invites**       | `/api/companies`, `/api/companies/[id]/verify-domain`, `/api/companies/[id]/invites`, `/api/companies/[id]/members`, `/api/companies/[id]/members/[uid]`, `/api/companies/[id]/anchor-eligibility`, `/api/invites/accept`, `/api/hr/workspace` | `GET`, `POST`, `DELETE` |
+| **Offers & Ground Truth**     | `/api/offers`, `/api/offers/[id]`, `/api/offers/[id]/download`, `/api/company-offers`                                                                                                                                                          | `GET`, `POST`           |
+| **Consent & Audit**           | `/api/consent/requests`, `/api/consent/requests/[id]/respond`, `/api/consent/requests/[id]/revoke`, `/api/consent/access-history`, `/api/hr/offers/[offerId]/consented`                                                                        | `GET`, `POST`           |
+| **Fraud, Evidence & Appeals** | `/api/fraud-reports`, `/api/evidence-bundles`, `/api/evidence-bundles/[id]/lock`, `/api/blacklist`, `/api/appeals`, `/api/appeals/[id]/resolve`, `/api/notifications`                                                                          | `GET`, `POST`           |
+| **Platform Admin**            | `/api/admin/companies/[id]/review`, `/api/admin/companies/[id]/admins`, `/api/admin/users`, `/api/admin/users/[uid]/status`                                                                                                                    | `GET`, `POST`           |
 
 ---
 
 ## 6. User Roles & Access Control
 
-| Role             | Self-Assignable | Capabilities                                                                                                                                                            |
-| ---------------- | :-------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CANDIDATE`      |       ✅        | Upload offer PDFs, view forensic verdicts, download own PDFs, grant/deny/revoke HR consent, inspect audit history, submit fraud reports, submit appeals                 |
-| `HR`             |       ✅        | Accept company invites, request field-level consent, view consented offer projections (audit-logged), submit fraud reports                                              |
-| `COMPANY_ADMIN`  |       ❌        | Apply for company verification, trigger DNS TXT verification, invite/revoke HR members, register ground-truth offers                                                    |
-| `PLATFORM_ADMIN` |       ❌        | Review company applications, provision admins, manage user status (self-suspension blocked), assemble/lock evidence bundles, issue blacklist decisions, resolve appeals |
+| Role             | Self-Assignable | Capabilities                                                                                                                                                                                                |
+| ---------------- | :-------------: | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CANDIDATE`      |       ✅        | Upload offer PDFs, view forensic verdicts, download own PDFs, grant/deny/revoke HR consent, inspect audit history, submit fraud reports, submit appeals                                                     |
+| `HR`             |       ✅        | Accept company invites, request field-level consent, view consented offer projections (audit-logged), submit fraud reports                                                                                  |
+| `COMPANY_ADMIN`  |       ❌        | Apply for company verification, trigger DNS TXT verification, invite/revoke HR members, register ground-truth offers via `POST /api/company-offers`                                                         |
+| `PLATFORM_ADMIN` |       ❌        | Review company applications, provision admins, manage user status via `/api/admin/users/[uid]/status` (self-suspension blocked), assemble/lock evidence bundles, issue blacklist decisions, resolve appeals |
 
 > **Security Invariant:** `PLATFORM_ADMIN` and `COMPANY_ADMIN` are never self-assignable. Protected field injection attempts (`companyId`, `status`, `emailVerified`, `membershipStatus`) are detected, logged to the security audit trail, and rejected with `403 ROLE_SELF_ASSIGNMENT_FORBIDDEN`.
 
@@ -237,16 +255,16 @@ flowchart LR
 
 ### Pipeline Stages
 
-| Stage                      | Technology                       | Key Behavior                                                                                                     |
-| -------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **1. Upload & Validation** | `node:crypto`, custom validators | PDF magic bytes, max file size, SHA-256 digest, rate limiting                                                    |
-| **2. Duplicate Detection** | Custom shingling algorithm       | Exact SHA-256 match + Jaccard-similarity near-duplicate detection                                                |
-| **3. PDF Forensics**       | `pdf-lib`                        | Producer/creator metadata flags, font diversity analysis, baseline offset detection, whiteout rectangle scanning |
-| **4. Text Extraction**     | `pdfjs-dist` + Cloud Vision      | Embedded text extraction with bounded OCR fallback (max 5 pages, 15s timeout)                                    |
-| **5. AI Extraction**       | Gemini 2.5 Flash                 | Structured field extraction with `<UNTRUSTED_DOCUMENT_TEXT>` prompt-injection mitigation                         |
-| **6. Caching**             | In-memory TTL cache              | 7-day cache keyed by `SHA256(sha256:normalizedTextHash)_v1.0.0` — avoids redundant LLM calls                     |
-| **7. CTC Verification**    | Custom arithmetic engine         | Component sum check, words-vs-numbers consistency, company ground-truth field-by-field comparison                |
-| **8. Verdict**             | Deterministic rules engine       | `LIKELY_AUTHENTIC`, `SUSPICIOUS`, `LIKELY_FRAUDULENT`, or `INSUFFICIENT_DATA` based on weighted signals          |
+| Stage                      | Technology                            | Key Behavior                                                                                                     |
+| -------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **1. Upload & Validation** | `node:crypto`, custom validators      | PDF magic bytes, max file size, SHA-256 digest, rate limiting                                                    |
+| **2. Duplicate Detection** | Custom shingling algorithm            | Exact SHA-256 match + Jaccard-similarity near-duplicate detection                                                |
+| **3. PDF Forensics**       | `pdf-lib`                             | Producer/creator metadata flags, font diversity analysis, baseline offset detection, whiteout rectangle scanning |
+| **4. Text Extraction**     | `pdfjs-dist` + Cloud Vision           | Embedded text extraction with bounded OCR fallback (max 5 pages, 15s timeout)                                    |
+| **5. AI Extraction**       | Gemini 2.5 Flash                      | Structured field extraction with `<UNTRUSTED_DOCUMENT_TEXT>` prompt-injection mitigation                         |
+| **6. Caching**             | Firestore TTL cache (`analysisCache`) | 7-day cache keyed by `SHA256(sha256:normalizedTextHash)_v1.0.0` — avoids redundant LLM calls                     |
+| **7. CTC Verification**    | Custom arithmetic engine              | Component sum check, words-vs-numbers consistency, company ground-truth field-by-field comparison                |
+| **8. Verdict**             | Deterministic rules engine            | `VERIFIED`, `SUSPICIOUS`, `MISMATCH`, or `UNVERIFIABLE` based on deterministic math, ground truth, and forensics |
 
 ---
 
@@ -305,20 +323,20 @@ flowchart LR
 
 ### Defense-in-Depth Layers
 
-| Layer                                    | Mechanism                                                                                                                 | Evidence                       |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| **Authentication**                       | Firebase Admin `verifyIdToken` / `verifySessionCookie` on every protected route                                           | `src/lib/auth/session.ts`      |
-| **Session Security**                     | `HttpOnly`, `SameSite=Strict`, `Secure` (production), `Path=/`                                                            | `src/lib/auth/service.ts`      |
-| **CSRF Protection**                      | `assertTrustedOrigin()` validates `Origin`/`Referer` against `ALLOWED_ORIGINS` on all mutations                           | `src/lib/auth/csrf.ts`         |
-| **RBAC**                                 | Server-side permission map with 15+ granular permissions, never client-evaluated                                          | `src/lib/auth/rbac.ts`         |
-| **Rate Limiting**                        | Sliding-window limiter on 7 endpoints: `register`, `session`, `logout`, `me`, `consent-request`, `fraud-report`, `appeal` | `src/lib/rate-limit.ts`        |
-| **Input Validation**                     | Zod `.strict()` schemas on all API inputs + `parseJsonBody` wrappers                                                      | Every service file             |
-| **Error Sanitization**                   | `toErrorResponse()` never leaks stack traces, internal paths, or sensitive data                                           | `src/lib/errors.ts`            |
-| **Storage Rules**                        | `allow read, write: if false` — all PDF access is server-mediated                                                         | `storage.rules`                |
-| **Security Headers**                     | CSP, X-Frame-Options: DENY, X-Content-Type-Options: nosniff, Referrer-Policy, Permissions-Policy, HSTS (prod)             | `next.config.ts`               |
-| **Token Revocation**                     | `revokeRefreshTokens()` on user suspension and HR membership revocation                                                   | `src/lib/companies/service.ts` |
-| **Privileged Field Injection Detection** | Server-side detection of `companyId`, `status`, `emailVerified` injection attempts in registration payloads               | `src/lib/auth/service.ts`      |
-| **Prompt Injection Mitigation**          | Untrusted document text wrapped in `<UNTRUSTED_DOCUMENT_TEXT>` delimiters before Gemini processing                        | `src/lib/adapters/gemini.ts`   |
+| Layer                                    | Mechanism                                                                                                                                                                                                                        | Evidence                       |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| **Authentication**                       | Firebase Admin `verifyIdToken` / `verifySessionCookie` on every protected route                                                                                                                                                  | `src/lib/auth/session.ts`      |
+| **Session Security**                     | `HttpOnly`, `SameSite=Lax`, `Secure` (production), `Path=/`                                                                                                                                                                      | `src/lib/auth/service.ts`      |
+| **CSRF Protection**                      | `assertTrustedOrigin()` validates `Origin`/`Referer` against `ALLOWED_ORIGINS` on all mutations                                                                                                                                  | `src/lib/auth/csrf.ts`         |
+| **RBAC**                                 | Server-side permission map with 24 granular permissions, never client-evaluated                                                                                                                                                  | `src/lib/auth/rbac.ts`         |
+| **Rate Limiting**                        | Sliding-window limiter (`AUTH_RATE_LIMITS`) across 7 policy buckets (`register`, `session`, `logout`, `me`, `consent-request`, `fraud-report`, `appeal`) protecting auth, offer upload, consent, fraud report, and appeal routes | `src/lib/rate-limit.ts`        |
+| **Input Validation**                     | Zod `.strict()` schemas on all API inputs + `parseJsonBody` wrappers                                                                                                                                                             | Every service file             |
+| **Error Sanitization**                   | `toErrorResponse()` never leaks stack traces, internal paths, or sensitive data                                                                                                                                                  | `src/lib/errors.ts`            |
+| **Storage Rules**                        | `allow read, write: if false` — all PDF access is server-mediated                                                                                                                                                                | `storage.rules`                |
+| **Security Headers**                     | CSP, X-Frame-Options: DENY, X-Content-Type-Options: nosniff, Referrer-Policy, Permissions-Policy, HSTS (prod)                                                                                                                    | `next.config.ts`               |
+| **Token Revocation**                     | `revokeRefreshTokens()` on user suspension and HR membership revocation                                                                                                                                                          | `src/lib/companies/service.ts` |
+| **Privileged Field Injection Detection** | Server-side detection of `companyId`, `status`, `emailVerified` injection attempts in registration payloads                                                                                                                      | `src/lib/auth/service.ts`      |
+| **Prompt Injection Mitigation**          | Untrusted document text wrapped in `<UNTRUSTED_DOCUMENT_TEXT>` delimiters before Gemini processing                                                                                                                               | `src/lib/adapters/gemini.ts`   |
 
 ### Security Test Suite (14 Negative Invariant Tests)
 
@@ -341,15 +359,15 @@ Every security invariant is verified by dedicated negative tests in `tests/secur
 
 ## 11. Performance & Optimization
 
-| Optimization                 | Implementation                                                                                  | Benefit                                                             |
-| ---------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| **Gemini TTL Cache**         | 7-day cache keyed by `SHA256(sha256:normalizedTextHash)_v1.0.0`                                 | Eliminates redundant LLM calls on re-uploads or identical templates |
-| **Bounded OCR**              | `MAX_OCR_PDF_PAGES = 5` with 15s timeout                                                        | Prevents unbounded processing costs on large documents              |
-| **Request Timeouts**         | Gemini: 15s, Vision OCR: 15s, DNS TXT: 5s                                                       | Prevents external service hangs from blocking user requests         |
-| **Pagination**               | `limit`/`offset` on offer listings                                                              | Prevents unbounded query results                                    |
-| **Rate Limiter Eviction**    | `MAX_BUCKETS = 10,000` with LRU eviction                                                        | Bounded memory usage on sliding-window rate limiter                 |
-| **Static Page Generation**   | 14 pages pre-rendered at build time (SSG)                                                       | Sub-100ms initial page loads                                        |
-| **Server External Packages** | `firebase-admin`, `pdf-lib`, `pdfjs-dist`, `@google/genai`, `@google-cloud/vision` externalized | Faster webpack builds, smaller client bundles                       |
+| Optimization                 | Implementation                                                                                                           | Benefit                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| **Gemini TTL Cache**         | Firestore-backed 7-day cache (`analysisCache`) keyed by `SHA256(sha256:normalizedTextHash)_v1.0.0`                       | Eliminates redundant LLM calls on re-uploads or identical templates   |
+| **Bounded PDF & OCR**        | `MAX_OFFER_PDF_BYTES = 10 MB`, `MAX_OFFER_PDF_PAGES = 15`, `MAX_OCR_PDF_PAGES = 5` (15s timeout), `MAX_EML_BYTES = 2 MB` | Prevents unbounded memory, parsing, and OCR costs on oversized inputs |
+| **Request Timeouts**         | Gemini: 15s, Vision OCR: 15s, DNS TXT: 5s                                                                                | Prevents external service hangs from blocking user requests           |
+| **Pagination**               | `limit`/`offset` on offer listings                                                                                       | Prevents unbounded query results                                      |
+| **Rate Limiter Eviction**    | `MAX_BUCKETS = 10,000` with LRU eviction                                                                                 | Bounded memory usage on sliding-window rate limiter                   |
+| **Static Page Generation**   | 14 pages pre-rendered at build time (SSG)                                                                                | Sub-100ms initial page loads                                          |
+| **Server External Packages** | `firebase-admin`, `pdf-lib`, `pdfjs-dist`, `@google/genai`, `@google-cloud/vision` externalized                          | Faster webpack builds, smaller client bundles                         |
 
 ---
 
@@ -370,14 +388,14 @@ Every security invariant is verified by dedicated negative tests in `tests/secur
 
 ### Codebase Statistics
 
-| Metric                 | Count  |
-| ---------------------- | ------ |
-| Source files (`src/`)  | 92     |
-| Test files (`tests/`)  | 22     |
-| Total TypeScript lines | 17,315 |
-| API route handlers     | 35     |
-| UI pages               | 14     |
-| React components       | 15     |
+| Metric                          | Count                                             |
+| ------------------------------- | ------------------------------------------------- |
+| Source files (`src/`)           | 93                                                |
+| Test files (`tests/`)           | 22 (20 test suites + setup & gateway helpers)     |
+| Total TypeScript lines          | 19,055 (`12,929` in `src/` + `6,126` in `tests/`) |
+| API route files / HTTP handlers | 35 route files (45 HTTP method exports)           |
+| UI pages                        | 14                                                |
+| React components                | 15                                                |
 
 ---
 
@@ -395,6 +413,8 @@ Every security invariant is verified by dedicated negative tests in `tests/secur
 | **Total**             | **20** | **79** | **All passing ✅**                                                                                                                |
 
 ### Code Coverage (V8)
+
+Scoped to core server logic and API handlers (`src/lib/**/*.ts` and `src/app/api/**/*.ts`, per `vitest.config.mts`).
 
 | Module                             | Statements |  Lines   | Functions |
 | ---------------------------------- | :--------: | :------: | :-------: |
@@ -446,7 +466,7 @@ offertrust-platform/
 │   ├── app/
 │   │   ├── (auth)/               # Authentication pages (login, register, forgot/reset password)
 │   │   ├── (dashboard)/          # Role-based dashboard pages (9 pages)
-│   │   ├── api/                  # 35 Next.js API route handlers
+│   │   ├── api/                  # 35 Next.js API route files (45 HTTP handlers)
 │   │   ├── layout.tsx            # Root layout with AuthProvider
 │   │   └── page.tsx              # Landing page
 │   ├── components/
@@ -488,8 +508,8 @@ offertrust-platform/
 
 ```bash
 # Clone the repository
-git clone https://github.com/jaysrivastava10125/idk.git
-cd idk
+git clone https://github.com/jaysrivastava10125/OfferTrust.git
+cd OfferTrust
 
 # Install dependencies
 npm install
@@ -519,24 +539,25 @@ npm run start
 
 Create `.env.local` by copying `.env.example`. All variables are documented below:
 
-| Variable                                   | Required | Source                                        | Description                                                      |
-| ------------------------------------------ | :------: | --------------------------------------------- | ---------------------------------------------------------------- |
-| `NEXT_PUBLIC_FIREBASE_API_KEY`             |    ✅    | Firebase Console → Project Settings → Web App | Firebase Web API key (`AIza...`)                                 |
-| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`         |    ✅    | Same                                          | `{project-id}.firebaseapp.com`                                   |
-| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`          |    ✅    | Same                                          | Firebase project ID                                              |
-| `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`      |    ✅    | Same                                          | `{project-id}.firebasestorage.app`                               |
-| `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` |    ✅    | Same                                          | Messaging sender ID                                              |
-| `NEXT_PUBLIC_FIREBASE_APP_ID`              |    ✅    | Same                                          | Firebase App ID                                                  |
-| `FIREBASE_PROJECT_ID`                      |    ✅    | Service Account JSON                          | Server-side project ID                                           |
-| `FIREBASE_CLIENT_EMAIL`                    |    ✅    | Service Account JSON                          | Service account email                                            |
-| `FIREBASE_PRIVATE_KEY`                     |    ✅    | Service Account JSON                          | RSA private key (keep `\n` escapes, wrap in `"..."`)             |
-| `FIREBASE_STORAGE_BUCKET`                  |    ✅    | Service Account JSON                          | Storage bucket name                                              |
-| `AUTH_SESSION_COOKIE_NAME`                 |    ✅    | Your choice                                   | Session cookie name (default: `offertrust_session`)              |
-| `AUTH_SESSION_MAX_AGE_SECONDS`             |    ✅    | Your choice                                   | Session lifetime (default: `432000` = 5 days)                    |
-| `ALLOWED_ORIGINS`                          |    ✅    | Your deployment URL                           | Comma-separated trusted origins for CSRF                         |
-| `GEMINI_API_KEY`                           |    ⚠️    | Google AI Studio                              | Required for AI offer extraction (optional for basic auth flows) |
-| `GEMINI_MODEL`                             |    ⚠️    | Your choice                                   | Gemini model name (default: `gemini-2.5-flash`)                  |
-| `GOOGLE_CLOUD_PROJECT`                     |    ⚠️    | GCP Console                                   | Required for Cloud Vision OCR                                    |
+| Variable                                   |  Requirement   | Source                                        | Description                                                                        |
+| ------------------------------------------ | :------------: | --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`             |    Required    | Firebase Console → Project Settings → Web App | Firebase Web API key (`AIza...`)                                                   |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`         |    Required    | Same                                          | `{project-id}.firebaseapp.com`                                                     |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID`          |    Required    | Same                                          | Firebase project ID                                                                |
+| `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`      |    Required    | Same                                          | `{project-id}.firebasestorage.app`                                                 |
+| `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` |    Required    | Same                                          | Messaging sender ID                                                                |
+| `NEXT_PUBLIC_FIREBASE_APP_ID`              |    Required    | Same                                          | Firebase App ID                                                                    |
+| `FIREBASE_PROJECT_ID`                      |    Required    | Service Account JSON                          | Server-side project ID                                                             |
+| `FIREBASE_CLIENT_EMAIL`                    |    Required    | Service Account JSON                          | Service account email                                                              |
+| `FIREBASE_PRIVATE_KEY`                     |    Required    | Service Account JSON                          | RSA private key (keep `\n` escapes, wrap in `"..."`)                               |
+| `FIREBASE_STORAGE_BUCKET`                  | Optional / App | Service Account JSON                          | Storage bucket name (defaults to project bucket when omitted)                      |
+| `AUTH_SESSION_COOKIE_NAME`                 |   Defaulted    | App Config                                    | Session cookie name (default: `offertrust_session`)                                |
+| `AUTH_SESSION_MAX_AGE_SECONDS`             |   Defaulted    | App Config                                    | Session lifetime in seconds (default: `432000` = 5 days)                           |
+| `ALLOWED_ORIGINS`                          |   Defaulted    | Deployment URL                                | Comma-separated trusted origins for CSRF (default: `http://localhost:3000`)        |
+| `GEMINI_API_KEY`                           | Optional (AI)  | Google AI Studio                              | Server-side Gemini API key for structured offer field extraction                   |
+| `GEMINI_MODEL`                             |   Defaulted    | App Config                                    | Gemini model identifier (default: `gemini-2.5-flash`)                              |
+| `GOOGLE_CLOUD_PROJECT`                     | Optional (OCR) | GCP Console                                   | GCP project ID for Cloud Vision OCR fallback (falls back to `FIREBASE_PROJECT_ID`) |
+| `GOOGLE_APPLICATION_CREDENTIALS`           | Optional (OCR) | GCP Service Account                           | Path or credentials configuration for Cloud Vision OCR when outside GCP ADC        |
 
 > **Security:** `.env.local` is listed in `.gitignore` and is never committed. The app displays a clear setup banner when Firebase keys are missing rather than failing silently.
 
@@ -566,7 +587,7 @@ Every push and pull request to `main` triggers the GitHub Actions pipeline (`.gi
 npm ci → format:check → lint → typecheck → test → build
 ```
 
-All 6 gates must pass for the pipeline to succeed. The CI environment uses placeholder Firebase keys to validate compilation and test execution without requiring real cloud credentials.
+All 6 gates must pass for the pipeline to succeed. The CI pipeline uses synthetic test configurations and isolated in-memory gateways (`InMemoryServerGateways`) to validate compilation, security invariants, accessibility, and full API flows deterministically.
 
 ---
 
@@ -590,34 +611,22 @@ gcloud run services update offertrust \
 firebase deploy --only firestore:rules,storage
 ```
 
-### Alternative: Firebase App Hosting
+### Alternative: Vercel & Firebase App Hosting
 
-Connect the repository in **Firebase Console → App Hosting**, map environment secrets in Cloud Secret Manager, and deploy rules alongside the backend.
-
----
-
-## 21. Known Advisories & Mitigations
-
-### `@grpc/grpc-js` Transitive Dependency (4 High Severity)
-
-| Advisory              | Source                                                      | Mitigation                                                                                                                    |
-| --------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `GHSA-m9gg-hp2v-232j` | `firebase@13.4.0` → `@firebase/firestore` → `@grpc/grpc-js` | gRPC transport is used strictly server-side via Firebase Admin SDK; never exposed as an unauthenticated gRPC server           |
-| `GHSA-f596-whhp-79r4` | Same dependency chain                                       | All API errors are sanitized through `toErrorResponse()` — internal Firestore gRPC error messages are never leaked to clients |
-
-`npm audit fix --force` is intentionally **not** applied because it would downgrade `firebase` to `9.14.0` (breaking major version change). The vulnerability surface is mitigated by server-only usage and error sanitization.
+- **Vercel**: Connect the repository, configure the environment variables in Project Settings (ensuring `ALLOWED_ORIGINS` includes your production URL and `FIREBASE_PRIVATE_KEY` preserves escaped newlines), and deploy Firestore/Storage rules via `firebase deploy --only firestore:rules,storage`.
+- **Firebase App Hosting**: Connect the repository in **Firebase Console → App Hosting**, map environment secrets in Cloud Secret Manager, and deploy rules alongside the backend.
 
 ---
 
-## 22. 3-Minute Demo Script
+## 21. 3-Minute Demo Script
 
-| Time          | Page                                                  | Demonstration                                                                                                                                                                         |
-| ------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **0:00–0:30** | `/` → `/register`                                     | Show landing page with verification pipeline overview. Register as Candidate. Note that `PLATFORM_ADMIN` is never selectable.                                                         |
-| **0:30–1:15** | `/company-verification` → `/admin` → `/company-admin` | Show DNS TXT domain verification, Platform Admin company approval, HR invite system, and ground-truth offer anchoring.                                                                |
-| **1:15–2:00** | `/offers`                                             | Upload an offer letter PDF. Highlight SHA-256 hashing, `pdf-lib` metadata/font forensic signals, Gemini AI extraction, and deterministic CTC verification verdict.                    |
-| **2:00–2:35** | `/consent` → `/hr-review`                             | Show HR requesting field-level access, candidate granting partial consent (hiding `fixedVariableBreakdown`), HR seeing only approved fields, and instant `403` block upon revocation. |
-| **2:35–3:00** | `/fraud-reports` → `/appeals`                         | Submit `.eml` evidence, lock an Evidence Bundle (SHA-256 manifest), demonstrate separation-of-duties enforcement, and show candidate appeal resolution.                               |
+| Time          | Page                                                  | Demonstration                                                                                                                                                                                             |
+| ------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **0:00–0:30** | `/` → `/register`                                     | Show landing page with verification pipeline overview. Register as Candidate. Note that `PLATFORM_ADMIN` is never selectable.                                                                             |
+| **0:30–1:15** | `/company-verification` → `/admin` → `/company-admin` | Show DNS TXT domain verification, Platform Admin company approval & admin provisioning, HR invite/member management in `/company-admin`, and ground-truth offer anchoring via `POST /api/company-offers`. |
+| **1:15–2:00** | `/offers`                                             | Upload an offer letter PDF. Highlight SHA-256 hashing, `pdf-lib` metadata/font forensic signals, Gemini AI extraction, and deterministic CTC verification verdict.                                        |
+| **2:00–2:35** | `/consent` → `/hr-review`                             | Show HR requesting field-level access, candidate granting partial consent (hiding `fixedVariableBreakdown`), HR seeing only approved fields, and instant `403` block upon revocation.                     |
+| **2:35–3:00** | `/fraud-reports` → `/appeals`                         | Submit `.eml` evidence, lock an Evidence Bundle (SHA-256 manifest), demonstrate separation-of-duties enforcement, and show candidate appeal resolution.                                                   |
 
 ---
 
