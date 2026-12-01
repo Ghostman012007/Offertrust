@@ -1,43 +1,68 @@
-# Dependencies
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
 /node_modules
 /.pnp
 .pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
 
-# Testing & coverage
+# testing
 /coverage
-/playwright-report
-/test-results
 
-# Next.js
+# next.js
 /.next/
 /out/
-next-env.d.ts
-*.tsbuildinfo
 
-# Production
+# production
 /build
-/dist
 
-# Environment & credentials (NEVER commit real secrets)
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-.env.*.local
-*.pem
-*firebase-adminsdk*.json
-*service-account*.json
-
-# Firebase local tools & emulator logs
-.firebase/
-firebase-debug.log*
-firestore-debug.log*
-ui-debug.log*
-
-# OS & logs
+# misc
 .DS_Store
-Thumbs.db
+*.pem
+
+# debug
 npm-debug.log*
 yarn-debug.log*
-pnpm-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+.genkit/*
+.env*
+
+# firebase
+firebase-debug.log
+firestore-debug.log
+PROJECT_INFO.md
+PERFORMANCE_OPTIMIZATION_REPORT.md
+firebase.json
+FIREBASE_SECURITY_RULES.md
+firestore.rules
+
+#security audit
+SECURITY_AUDIT.md
+docs/plans/
+docs/ 
+
+#hosting
+firebase-hosting.json
+apphosting.yaml
+
+#skills
+.agent
+.gemini
+.agents
+.codex
+.cursor
+
+scripts/

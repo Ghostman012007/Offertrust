@@ -1,112 +1,213 @@
-import { RateLimitError } from "@/lib/errors";
+/**
+ * Rate Limiting Utility
+ * In-memory rate limiter with support for user-based and IP-based limits
+ */
 
-export interface RateLimitRule {
+interface RateLimitConfig {
   maxRequests: number;
-  windowMs: number;
+  windowMs: number; // Time window in milliseconds
+  premiumMaxRequests?: number; // Higher limit for premium users
 }
 
-export interface RateLimitResult {
-  allowed: boolean;
-  limit: number;
-  remaining: number;
-  resetAt: number;
-  retryAfterSeconds: number;
+interface RateLimitEntry {
+  count: number;
+  resetTime: number;
 }
 
-interface BucketEntry {
-  timestamps: number[];
-}
+// In-memory store (can be replaced with Redis for production)
+const rateLimitStore = new Map<string, RateLimitEntry>();
 
-const MAX_BUCKETS = 10_000;
+// Clean up expired entries periodically
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, entry] of rateLimitStore.entries()) {
+    if (now > entry.resetTime) {
+      rateLimitStore.delete(key);
+    }
+  }
+}, 60000); // Clean up every minute
 
 /**
- * Sliding-window in-memory rate limiter with bounded bucket eviction.
+ * Check and update rate limit for a given identifier
+ * @returns Object with success status and remaining requests
  */
-export class SlidingWindowRateLimiter {
-  private readonly buckets = new Map<string, BucketEntry>();
+export function checkRateLimit(
+  identifier: string,
+  config: RateLimitConfig,
+  isPremium: boolean = false
+): { success: boolean; remaining: number; resetTime: number } {
+  const now = Date.now();
+  const maxRequests = isPremium && config.premiumMaxRequests 
+    ? config.premiumMaxRequests 
+    : config.maxRequests;
+  
+  const existing = rateLimitStore.get(identifier);
+  
+  if (!existing || now > existing.resetTime) {
+    // Create new entry or reset expired one
+    rateLimitStore.set(identifier, {
+      count: 1,
+      resetTime: now + config.windowMs,
+    });
+    return { success: true, remaining: maxRequests - 1, resetTime: now + config.windowMs };
+  }
+  
+  if (existing.count >= maxRequests) {
+    // Rate limit exceeded
+    return { success: false, remaining: 0, resetTime: existing.resetTime };
+  }
+  
+  // Increment count
+  existing.count++;
+  return { success: true, remaining: maxRequests - existing.count, resetTime: existing.resetTime };
+}
 
-  public check(key: string, rule: RateLimitRule, nowMs = Date.now()): RateLimitResult {
-    const windowStart = nowMs - rule.windowMs;
-    let entry = this.buckets.get(key);
+/**
+ * Get rate limit status without incrementing
+ */
+export function getRateLimitStatus(
+  identifier: string,
+  config: RateLimitConfig,
+  isPremium: boolean = false
+): { remaining: number; resetTime: number; isLimited: boolean } {
+  const now = Date.now();
+  const maxRequests = isPremium && config.premiumMaxRequests 
+    ? config.premiumMaxRequests 
+    : config.maxRequests;
+  
+  const existing = rateLimitStore.get(identifier);
+  
+  if (!existing || now > existing.resetTime) {
+    return { remaining: maxRequests, resetTime: now + config.windowMs, isLimited: false };
+  }
+  
+  return {
+    remaining: Math.max(0, maxRequests - existing.count),
+    resetTime: existing.resetTime,
+    isLimited: existing.count >= maxRequests,
+  };
+}
 
-    if (!entry) {
-      if (this.buckets.size >= MAX_BUCKETS) {
-        const oldestKey = this.buckets.keys().next().value;
-        if (oldestKey !== undefined) {
-          this.buckets.delete(oldestKey);
-        }
+/**
+ * Reset rate limit for a specific identifier
+ */
+export function resetRateLimit(identifier: string): void {
+  rateLimitStore.delete(identifier);
+}
+
+// ============================================
+// PREDEFINED RATE LIMIT CONFIGURATIONS
+// ============================================
+
+export const RATE_LIMITS = {
+  // API Routes
+  checkout: {
+    maxRequests: 10,
+    windowMs: 60 * 1000, // 1 minute
+  },
+  upload: {
+    maxRequests: 5,
+    windowMs: 60 * 1000,
+  },
+  applicationStatus: {
+    maxRequests: 20,
+    windowMs: 60 * 1000,
+  },
+  webhook: {
+    maxRequests: 100,
+    windowMs: 60 * 1000,
+  },
+  
+  // AI Tools (per hour)
+  resumeBuilder: {
+    maxRequests: 5,
+    windowMs: 60 * 60 * 1000, // 1 hour
+    premiumMaxRequests: 20,
+  },
+  coverLetter: {
+    maxRequests: 5,
+    windowMs: 60 * 60 * 1000,
+    premiumMaxRequests: 20,
+  },
+  interviewPrep: {
+    maxRequests: 10,
+    windowMs: 60 * 60 * 1000,
+    premiumMaxRequests: 50,
+  },
+  linkedinOptimizer: {
+    maxRequests: 5,
+    windowMs: 60 * 60 * 1000,
+    premiumMaxRequests: 20,
+  },
+  salaryNegotiation: {
+    maxRequests: 5,
+    windowMs: 60 * 60 * 1000,
+    premiumMaxRequests: 20,
+  },
+  skillGap: {
+    maxRequests: 5,
+    windowMs: 60 * 60 * 1000,
+    premiumMaxRequests: 20,
+  },
+  emailTemplates: {
+    maxRequests: 10,
+    windowMs: 60 * 60 * 1000,
+    premiumMaxRequests: 50,
+  },
+} as const;
+
+// ============================================
+// HELPER FOR NEXT.JS API ROUTES
+// ============================================
+
+import { NextRequest, NextResponse } from "next/server";
+
+/**
+ * Rate limiting middleware for API routes
+ * @returns null if rate limit check passes, or a NextResponse if rate limited
+ */
+export function withRateLimit(
+  request: NextRequest,
+  config: RateLimitConfig,
+  userId?: string
+): NextResponse | null {
+  // Use user ID if available, otherwise use IP
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0] || 
+             request.headers.get("x-real-ip") || 
+             "unknown";
+  const identifier = userId ? `user:${userId}` : `ip:${ip}`;
+  
+  const result = checkRateLimit(identifier, config);
+  
+  if (!result.success) {
+    return NextResponse.json(
+      { 
+        error: "Too many requests. Please try again later.",
+        retryAfter: Math.ceil((result.resetTime - Date.now()) / 1000),
+      },
+      { 
+        status: 429,
+        headers: {
+          "Retry-After": String(Math.ceil((result.resetTime - Date.now()) / 1000)),
+          "X-RateLimit-Remaining": "0",
+          "X-RateLimit-Reset": String(result.resetTime),
+        },
       }
-      entry = { timestamps: [] };
-      this.buckets.set(key, entry);
-    }
-
-    entry.timestamps = entry.timestamps.filter((ts) => ts > windowStart);
-
-    if (entry.timestamps.length >= rule.maxRequests) {
-      const oldestInWindow = entry.timestamps[0] ?? nowMs;
-      const resetAt = oldestInWindow + rule.windowMs;
-      const retryAfterSeconds = Math.max(1, Math.ceil((resetAt - nowMs) / 1000));
-      return {
-        allowed: false,
-        limit: rule.maxRequests,
-        remaining: 0,
-        resetAt,
-        retryAfterSeconds,
-      };
-    }
-
-    entry.timestamps.push(nowMs);
-    const oldestInWindow = entry.timestamps[0] ?? nowMs;
-    return {
-      allowed: true,
-      limit: rule.maxRequests,
-      remaining: Math.max(0, rule.maxRequests - entry.timestamps.length),
-      resetAt: oldestInWindow + rule.windowMs,
-      retryAfterSeconds: 0,
-    };
+    );
   }
-
-  public reset(): void {
-    this.buckets.clear();
-  }
+  
+  return null; // Rate limit check passed
 }
 
-export const authRateLimiter = new SlidingWindowRateLimiter();
-
-export const AUTH_RATE_LIMITS = {
-  register: { maxRequests: 10, windowMs: 15 * 60 * 1000 },
-  session: { maxRequests: 15, windowMs: 15 * 60 * 1000 },
-  logout: { maxRequests: 30, windowMs: 15 * 60 * 1000 },
-  me: { maxRequests: 60, windowMs: 60 * 1000 },
-  "consent-request": { maxRequests: 30, windowMs: 15 * 60 * 1000 },
-  "fraud-report": { maxRequests: 20, windowMs: 15 * 60 * 1000 },
-  appeal: { maxRequests: 15, windowMs: 15 * 60 * 1000 },
-} as const satisfies Record<string, RateLimitRule>;
-
-export function extractClientIdentifier(request: Request): string {
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    const firstIp = forwardedFor.split(",")[0]?.trim();
-    if (firstIp) {
-      return firstIp;
-    }
-  }
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp) {
-    return realIp;
-  }
-  return "unknown-client";
-}
-
-export function enforceRateLimit(
-  request: Request,
-  bucketName: keyof typeof AUTH_RATE_LIMITS,
-  limiter: SlidingWindowRateLimiter = authRateLimiter,
-): RateLimitResult {
-  const ip = extractClientIdentifier(request);
-  const result = limiter.check(`${bucketName}:${ip}`, AUTH_RATE_LIMITS[bucketName]);
-  if (!result.allowed) {
-    throw new RateLimitError(result.retryAfterSeconds);
-  }
-  return result;
+/**
+ * Add rate limit headers to response
+ */
+export function addRateLimitHeaders(
+  response: NextResponse,
+  remaining: number,
+  resetTime: number
+): NextResponse {
+  response.headers.set("X-RateLimit-Remaining", String(remaining));
+  response.headers.set("X-RateLimit-Reset", String(resetTime));
+  return response;
 }
