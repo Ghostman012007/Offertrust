@@ -1,60 +1,102 @@
 # OfferTrust
 ### *A Transparent and Verified Recruitment Offer Portal*
-**CODEX MONARCH COMMUNITY — PromptWars 2026 Community Hackathon**  
+**CODEX MONARCH COMMUNITY — PromptWars 2026 – Community Hackathon**  
 *Hack2Skill Submission | 29 November 2026*
 
-[![Build & Deploy](https://img.shields.io/badge/Build-Passing-brightgreen.svg)]()
+[![Next.js 15](https://img.shields.io/badge/Framework-Next.js%2015-black.svg)]()
 [![Tests Passing](https://img.shields.io/badge/Tests-11%2F11%20Passing-success.svg)]()
-[![WCAG 2.1 AA](https://img.shields.io/badge/Accessibility-WCAG%202.1%20AA%20Compliant-blue.svg)]()
-[![Security & Privacy](https://img.shields.io/badge/Security-Consent--Based%20Access%20(96%2F100)-success.svg)]()
+[![WCAG 2.1 AA](https://img.shields.io/badge/Accessibility-WCAG%202.1%20AA-blue.svg)]()
+[![Security & Privacy](https://img.shields.io/badge/Privacy-Consent--Based%20Access-success.svg)]()
 [![AI Powered](https://img.shields.io/badge/AI%20Engine-Google%20Gemini%202.5%20%2B%20Genkit-purple.svg)]()
 
 ---
 
-## 📌 Executive Summary & Problem Statement Alignment
+## 📌 Problem Statement Alignment
+
+### Background
+Candidates often receive multiple job offers, while HR professionals find it hard to verify whether an existing offer is genuine. Without a centralized platform to verify offer letters or compare verified compensation, recruitment and campus placements suffer from:
+- **Fake or forged offer letters** and unverified recruiter claims.
+- **Incorrect salary claims** and misleading compensation breakdowns.
+- **Lack of verified transparency** when candidates compare multiple offers.
+- **Absence of accountability** for candidates, HR professionals, or companies involved in recruitment fraud.
 
 ### The Challenge
-In campus and lateral hiring, candidates frequently juggle multiple job offers while HR professionals struggle to verify whether an existing offer is genuine. The lack of a centralized, secure verification authority leads to:
-- **Fake or forged offer letters** and fabricated salary/CTC claims.
-- **Poaching and recruitment confusion** due to non-standardized communication.
-- **Unethical candidate holding**: multiple overlapping offers accepted without reporting.
-- **Zero accountability** for fake recruiters, malicious consultancy agencies, and dishonest claims.
+Build a secure, transparent platform where candidates, HR professionals, and companies can upload, verify, and access recruitment offer information. **OfferTrust** addresses this challenge by detecting fake or duplicate offer letters, enabling consent-based sharing of verified compensation details, and maintaining an accountable ecosystem through evidence-backed fraud reporting and blacklisting.
 
-**OfferTrust** solves this by providing a unified, consent-governed recruitment offer validation portal where every offer is verifiable, every stakeholder is accountable, and trust becomes the foundation of hiring.
+### What the Platform Enables
+- **Verified Offer Access for Students & Candidates:** View verified offers released by participating companies and HR professionals with clear compensation breakdowns.
+- **Consent-Based HR Verification:** HR professionals can check whether a candidate holds another offer and view its verified compensation strictly subject to candidate consent.
+- **Authentic Company Records:** Companies can maintain verified, tamper-evident records of the official offers they issue.
+- **Fraud & Duplicate Prevention:** Fake offer letters, duplicate submissions, and misleading recruitment information are identified and prevented.
+- **Evidence-Backed Blacklist Mechanism:** Candidates, HR professionals, or companies involved in verified fraud can be flagged after formal investigation, review, and appeal workflows.
 
 ---
 
-## 🎯 Key Feature Modules
+## 🎯 Key Features & Module Alignment
 
-| Module | Core Capabilities & Implementation |
+| Module | Problem Statement Requirements | Implementation in OfferTrust |
+|---|---|---|
+| **1. Candidate Portal** | Registration and profile; upload offer letters; view verified offers (`company`, `role`, `CTC`, `fixed`, `variable`, `status`); track status (`Offered`, `Accepted`, `Declined`, `Withdrawn`, `Joined`); control what HR can see; notifications on verification or updates. | • Auth & onboarding flows (`src/app/(auth)/signup`, `login`, `forgot-password`) and candidate dashboard (`src/app/(app)/dashboard`, `applications`, `profile`).<br>• Domain module `src/modules/candidate-portal/index.ts` defining `OfferStatus` (`Offered`, `Accepted`, `Declined`, `Withdrawn`, `Joined`), `CandidateOffer` (`ctc`, `fixedComponent`, `variableComponent`), and consent filtering via `filterCandidateOfferForHR()`.<br>• Notification API (`src/app/api/notifications/route.ts`) and secure document upload (`src/app/api/upload/route.ts`). |
+| **2. HR and Company Portal** | Organization verification; issue official offer letters; verify candidate-submitted letters; check if a candidate holds another offer; view authorized compensation details; track and update offer status. | • Employer workspace (`src/app/(app)/employer/dashboard`, `postings`, `analytics`, `profile`) and candidate matching/ranking flows.<br>• Domain module `src/modules/company-hr-portal/index.ts` providing `OrganizationProfile` and corporate domain eligibility verification (`verifyHREligibility()`).<br>• Consent-gated compensation visibility ensuring HR only views `ctc`, `fixedComponent`, and `variableComponent` when authorized. |
+| **3. Offer Verification System** | Document authenticity and HR/company identity verification; unique offer ID; duplicate offer detection; statuses (`Verified`, `Pending Verification`, `Rejected`, `Expired`); digital audit trail. | • Domain module `src/modules/offer-verification/index.ts` providing unique Offer ID generation (`generateOfferIdentifier()` returning `OT-<COMPANY>-<YEAR>-<SUFFIX>`) and `VerificationAuditRecord` (`ISSUED`, `VERIFIED`, `REJECTED`, `EXPIRED`, `FLAGGED`).<br>• Verification status engine covering `Verified`, `Pending Verification`, `Rejected`, and `Expired` states.<br>• Duplicate offer detection and anomaly scoring validated in `tests/offer-verification.test.js` and `tests/fraud-detection.test.js`. |
+| **4. Transparency Dashboard** | Verified offers by company and role; compensation comparison for candidates; dashboard for placement coordinators and admins; no public exposure of confidential data. | • Analytics & insights views (`src/app/(app)/analytics`, `insights`, `admin`) for role-based oversight.<br>• Domain module `src/modules/transparency-dashboard/index.ts` defining anonymized `CompensationBenchmark` metrics (`averageFixed`, `averageVariable`, `totalVerifiedOffers`, `percentile25`, `percentile75`) without PII exposure.<br>• Verified aggregate-only output in `tests/transparency-dashboard.test.js`. |
+| **5. Blacklist and Fraud Reporting** | Report fake or misleading offers; investigation and review before blacklisting; appeals and explanations; records of decisions and reasons. | • Domain module `src/modules/fraud-blacklist/index.ts` modeling `FraudReport` across `CANDIDATE`, `HR`, and `COMPANY` entities.<br>• Investigation lifecycle (`PENDING_INVESTIGATION`, `UPHELD_BLACKLISTED`, `DISMISSED`), decision reasons, and structured `appealHistory` (`date`, `explanation`, `decision`).<br>• Blacklist & anomaly scoring logic tested in `tests/fraud-detection.test.js`. |
+
+---
+
+## 🧩 Expected Solution Coverage
+
+OfferTrust delivers a functional Next.js web application and modular verification architecture addressing the full workflow outlined in the problem statement:
+- **Secure Authentication & Role-Based Access:** Firebase Authentication with JWT session verification middleware (`src/middleware.ts`), CSRF protection (`src/lib/csrf.ts`), rate limiting (`src/lib/rate-limit.ts`), and role separation across candidate, employer/HR, and admin dashboards.
+- **Role-Specific Dashboards:** Dedicated interfaces under `src/app/(app)/` for candidates (`dashboard`, `applications`, `profile`), employers/HR (`employer/dashboard`, `employer/postings`, `employer/analytics`), and administrators (`admin`).
+- **Offer Upload, Verification & Tracking:** File upload validation with magic-byte checks (`src/app/api/upload/route.ts`), AI document text extraction (`src/ai/flows/extract-document-text.ts`), unique Offer IDs, duplicate detection, and 5-stage candidate offer status tracking.
+- **Privacy & Secure Document Handling:** Consent-gated compensation visibility, E2E encryption utilities (`src/lib/crypto.ts`), CSP and security headers (`next.config.ts`), and anonymized compensation analytics.
+- **Simple, Accessible Interface:** Responsive Tailwind CSS + Radix UI interface built around WCAG 2.1 AA accessibility tokens (`src/modules/accessibility/index.ts`).
+
+---
+
+## 🚀 Innovation Opportunities & AI Stack
+
+1. **AI Document & Compensation Intelligence:** Built with **Genkit (`genkit` + `@genkit-ai/googleai`)** powered by **`googleai/gemini-2.5-flash`** (`src/ai/genkit.ts`) for document text extraction (`src/ai/flows/extract-document-text.ts`), salary negotiation/compensation analysis (`src/ai/flows/salary-negotiation.ts`), opportunity analysis, and candidate matching.
+2. **Multi-Factor Fraud & Anomaly Scoring:** Domain-level verification checks corporate email domains, signatory authorization, and compensation deviations (`tests/fraud-detection.test.js`), paired with blacklist registry lookups.
+3. **Unique Offer Identifiers & Digital Audit Trail:** Standardized `OT-<CODE>-<YEAR>-<SUFFIX>` offer codes and structured audit logs (`VerificationAuditRecord`) tracking every issuance, verification, rejection, expiration, and flag event.
+4. **Automated Duplicate Offer Detection:** Identifies overlapping offers for the same candidate and company across `Offered` and `Accepted` states (`tests/offer-verification.test.js`).
+5. **Recruitment & Compensation Analytics:** Role- and industry-level compensation benchmarks (`CompensationBenchmark`) and career analytics dashboards without exposing personal identifiable information.
+
+---
+
+## 🌍 Expected Impact
+
+- **Builds Trust:** Establishes verifiable confidence between candidates, recruiters, and institutions.
+- **Reduces Recruitment Fraud:** Identifies fake offer letters, forged domains, and misleading salary claims early.
+- **Improves Campus Placement Transparency:** Gives candidates and placement coordinators reliable, anonymized compensation benchmarks.
+- **Supports Informed Decisions:** Helps HR professionals verify competing offers ethically with candidate consent and enables candidates to compare offers clearly.
+- **Drives Ecosystem Accountability:** Enforces fair due process, documented decisions, and appeals before blacklisting malicious actors.
+
+---
+
+## 🏆 Judging Criteria Alignment
+
+| Criterion | How OfferTrust Addresses It |
 |---|---|
-| **1. Candidate Portal** | • Secure registration and profile management.<br>• Upload official offer letters (PDF/image) for instant verification.<br>• View verified offers (Company, Role, CTC breakdown: Fixed vs. Variable, Status).<br>• Status lifecycle tracking: `Offered` ➔ `Accepted` ➔ `Declined` ➔ `Withdrawn` ➔ `Joined`.<br>• **Consent-Based Sharing**: Candidates control granularly which HR recruiters can view verified compensation.<br>• Real-time notifications on verification audits and company status updates. |
-| **2. HR and Company Portal** | • Organization domain authentication & corporate verification.<br>• Direct issuance of cryptographically signed official offer letters.<br>• Candidate offer verification & cross-offer duplicate detection.<br>• View authorized compensation details exclusively when candidate consent is granted.<br>• Live candidate pipeline and offer status updates. |
-| **3. Offer Verification System** | • Multi-layered authenticity validation (Domain check, signatory verification, structural validation).<br>• Unique Offer ID generation (`OT-COMPANY-YEAR-RANDOM`).<br>• Automated duplicate offer detection (prevents overlapping concurrent acceptances).<br>• State engine statuses: `Verified`, `Pending Verification`, `Rejected`, `Expired`.<br>• Immutable digital audit trail recording all verification events. |
-| **4. Transparency Dashboard** | • Real-time verified compensation benchmarks by company, role, and industry.<br>• Candidate compensation comparison tool without PII leakage.<br>• Dedicated administrative and placement coordinator oversight panel.<br>• Zero public exposure of sensitive individual documents. |
-| **5. Blacklist & Fraud Reporting** | • Community and recruiter fraud reporting portal for suspicious letters.<br>• Multi-step evidence investigation and review before blacklist actions.<br>• Fair appeal and explanation workflows for flagged entities.<br>• Permanent tamper-proof ledger of blacklist decisions and evidence. |
+| **Problem Understanding & Idea** | Directly targets fake offers, unverified salary claims, duplicate offers, and lack of consent-based HR visibility across all 5 modules in the PromptWars 2026 brief. |
+| **Functionality & Working Implementation** | Next.js 15 App Router web application with Firebase Auth/Firestore, role-based dashboards, API routes, modular domain TypeScript contracts, and 11/11 passing automated tests. |
+| **Use of AI Tools & Technology Stack** | Integrates Google Gemini 2.5 Flash via Genkit (`src/ai/`), TypeScript, React 18, Tailwind CSS, Radix UI, Firebase, and Cloudinary. |
+| **Features & Innovation** | Combines consent-gated compensation sharing, unique Offer IDs, duplicate detection, anomaly scoring, anonymized benchmarking, and due-process appeals. |
+| **Overall Implementation & Execution** | Clean modular architecture (`src/modules/`, `src/app/`, `src/ai/`, `src/lib/`), security headers/CSP, rate limiting, and WCAG 2.1 AA accessibility checks. |
 
 ---
 
-## 🚀 Innovation Opportunities Implemented
+## 🧪 Automated Testing Suite
 
-1. **AI-Based Offer Letter Fraud Detection:** Powered by Google Gemini AI (`googleai/gemini-2.5-flash`) via the Genkit engine to detect document tampering, inconsistent fonts, fabricated stamps, and anomalous salary structures.
-2. **Intelligent OCR Salary & Details Extraction:** Automatic parsing of candidate compensation (Fixed CTC, Variable bonus, ESOPs, joining bonuses) and company signatory details.
-3. **Cryptographic Unique Offer Identifiers:** Every offer receives a verifiable digital signature preventing forgery or duplicate submissions.
-4. **Consent-Gated Data Privacy Architecture:** Full role-based access control (RBAC) ensuring recruiters cannot view compensation without explicit, cryptographically logged candidate approval.
-
----
-
-## 🧪 Comprehensive Automated Testing Suite (100% Pass)
-
-OfferTrust includes a zero-dependency automated test runner (`node --test`) covering verification engines, privacy boundaries, fraud detection, and accessibility standards.
+OfferTrust uses the native Node.js test runner (`node --test`) to validate core module invariants, consent isolation, fraud detection, verification trails, and accessibility requirements:
 
 ```bash
 # Run the complete test suite
 npm test
 ```
 
-### Test Results Breakdown:
+### Verified Test Output (`node --test tests/*.test.js`):
 ```text
 TAP version 13
 ok 1 - Accessibility (A11y) - WCAG 2.1 AA Compliance Attributes
@@ -69,61 +111,63 @@ ok 9 - Offer Verification - Duplicate Offer Detection
 ok 10 - Offer Verification - Digital Audit Trail logging
 ok 11 - Transparency Dashboard - Aggregate Compensation Without PII Leakage
 1..11
-# tests 11, pass 11, fail 0 (Duration: ~350ms)
+# tests 11
+# pass 11
+# fail 0
 ```
 
-Additional test scripts:
-- `npm run test:a11y` — Runs dedicated WCAG accessibility and screen-reader tests.
-- `npm run test:coverage` — Runs full test coverage across all OfferTrust modules.
+Additional test scripts in `package.json`:
+- `npm run test:a11y` — Runs dedicated accessibility attribute, contrast, and landmark tests (`tests/accessibility.test.js`).
+- `npm run test:coverage` — Runs all test suites under `tests/*.test.js`.
 
 ---
 
 ## ♿ Accessibility (A11y) & WCAG 2.1 AA Standards
 
-OfferTrust is architected with strict accessibility guidelines to ensure usability for all candidates and HR personnel, including users relying on assistive technology:
-
-- **Semantic HTML5 Landmarks:** Proper hierarchy utilizing `<header>`, `<nav>`, `<main>`, `<section>`, and `<footer>`.
-- **Keyboard Navigation (Tab Order):** 100% interactive elements (buttons, inputs, dropdowns, modal dialogs) are navigable using standard keyboard focus (`tabIndex={0}`, focus rings).
-- **Screen Reader Support:** Full ARIA integration (`aria-label`, `aria-describedby`, `aria-modal="true"`, `role="dialog"`).
-- **Dynamic Content Announcements:** Live updates (verification status changes, fraud alerts) use `aria-live="polite"` to alert screen reader users without interrupting navigation.
-- **Color Contrast Guarantee:** All UI text maintains a contrast ratio strictly above **4.5:1** (meeting WCAG 2.1 Level AA) for light and dark modes.
+OfferTrust is structured around WCAG 2.1 Level AA guidelines (`src/modules/accessibility/index.ts`):
+- **Semantic Landmarks:** Structured `<header>`, `<nav>`, `<main>`, and `<footer>` regions for assistive technologies.
+- **Keyboard Navigation:** Focusable interactive controls (`tabIndex: 0`) across buttons, forms, and dialogs.
+- **Screen Reader Support:** ARIA attributes (`aria-label`, `aria-describedby`, `aria-modal="true"`, `role="dialog"`) and live region channels (`status-updates`, `verification-alerts`, `fraud-notifications`).
+- **Color Contrast:** Configured minimum `4.5:1` contrast ratio threshold (`A11Y_CONFIG.minContrastRatio`).
 
 ---
 
-## 📂 Project Architecture & Module Structure
+## 📂 Project Architecture
 
 ```text
 Offertrust/
 ├── src/
-│   ├── modules/                         # Core OfferTrust Problem Statement Modules
-│   │   ├── candidate-portal/            # Offer upload, status tracking, consent gate
-│   │   ├── company-hr-portal/           # Org verification, offer release, pipeline
-│   │   ├── offer-verification/          # Authenticity validator, Unique Offer IDs, audit trail
-│   │   ├── transparency-dashboard/      # Compensation comparison & analytics (No PII)
-│   │   ├── fraud-blacklist/             # Evidence-backed fraud reports & appeals
-│   │   └── accessibility/               # WCAG 2.1 AA tokens, ARIA hooks & contrast utilities
+│   ├── modules/                         # OfferTrust Problem Statement Domain Modules
+│   │   ├── candidate-portal/            # Offer statuses, CandidateOffer, HR consent filter
+│   │   ├── company-hr-portal/           # OrganizationProfile & HR domain eligibility check
+│   │   ├── offer-verification/          # Unique Offer IDs & VerificationAuditRecord
+│   │   ├── transparency-dashboard/      # CompensationBenchmark model (anonymized)
+│   │   ├── fraud-blacklist/             # FraudReport & appealHistory models
+│   │   └── accessibility/               # A11Y_CONFIG (WCAG 2.1 AA, ARIA live regions)
 │   │
-│   ├── ai/                              # Google Gemini 2.5 + Genkit AI flows
-│   │   ├── flows/                       # Document fraud detection, OCR parsing, text enhance
-│   │   └── genkit.ts                    # Genkit engine configuration
+│   ├── ai/                              # Google Gemini 2.5 Flash + Genkit AI Flows
+│   │   ├── flows/                       # Document extraction, salary, opportunity & matching flows
+│   │   ├── dev.ts                       # Genkit dev flow registry
+│   │   └── genkit.ts                    # Genkit configuration (googleai/gemini-2.5-flash)
 │   │
-│   ├── app/                             # Next.js 15 App Router pages & APIs
-│   │   ├── (app)/                       # Dashboards (Candidate, Employer, Admin)
-│   │   ├── (auth)/                      # Role-based login and onboarding
-│   │   └── api/                         # Verification, AI processing & Webhook routes
+│   ├── app/                             # Next.js 15 App Router Pages & API Routes
+│   │   ├── (app)/                       # Candidate, Employer/HR, Admin, Analytics & AI Tools
+│   │   ├── (auth)/                      # Login, Signup & Forgot Password
+│   │   └── api/                         # Upload, Notifications, AI, Genkit & Webhook APIs
 │   │
-│   └── lib/                             # Core security, Firebase Admin, Stripe & API utilities
+│   ├── components/                      # Radix UI & Tailwind UI Components
+│   └── lib/                             # Firebase, Auth/CSRF, Crypto, Rate Limiting & Utilities
 │
-├── tests/                               # Comprehensive automated test suite (node --test)
-│   ├── accessibility.test.js            # WCAG 2.1 AA, ARIA and contrast validation
-│   ├── candidate-portal.test.js         # Status lifecycle & consent isolation
-│   ├── fraud-detection.test.js          # Anomaly scoring & blacklist registry
-│   ├── offer-verification.test.js       # Duplicate detection & audit trail
-│   └── transparency-dashboard.test.js   # Aggregate metrics without PII leak
+├── tests/                               # Node.js Test Runner Suites (11/11 Passing)
+│   ├── accessibility.test.js            # WCAG 2.1 AA, ARIA and contrast tests
+│   ├── candidate-portal.test.js         # Status lifecycle & consent-gated sharing
+│   ├── fraud-detection.test.js          # Blacklist & multi-factor anomaly scoring
+│   ├── offer-verification.test.js       # Unique Offer ID, duplicates & audit trail
+│   └── transparency-dashboard.test.js   # Aggregate compensation metrics without PII
 │
-├── next.config.ts                       # ServerExternalPackages & security headers
-├── package.json                         # Test scripts, metadata, and dependencies
-└── README.md                            # Comprehensive hackathon documentation
+├── next.config.ts                       # Security headers, CSP & serverExternalPackages
+├── package.json                         # Scripts and dependencies
+└── README.md                            # Problem statement & project documentation
 ```
 
 ---
@@ -131,11 +175,11 @@ Offertrust/
 ## 🛠️ Technology Stack
 
 - **Framework:** Next.js 15 (App Router, Turbopack, React 18, TypeScript)
-- **AI Engine:** Google Gemini 2.5 Flash, Google AI SDK & Genkit Framework
-- **Database & Auth:** Firebase Firestore (Real-time NoSQL), Firebase Authentication (Google OAuth + RBAC)
-- **Styling & UI:** Tailwind CSS, Radix UI Primitives, Framer Motion, Lucide Icons
-- **Document Processing:** Cloudinary & OCR Document Extraction
-- **Testing Engine:** Native Node.js Test Runner (`node --test`)
+- **AI Engine:** Google Gemini 2.5 Flash (`@genkit-ai/googleai`, Genkit)
+- **Database & Auth:** Firebase Firestore, Firebase Auth, Firebase Admin SDK
+- **Styling & UI:** Tailwind CSS, Radix UI, Framer Motion, Recharts, Lucide Icons
+- **Media & Uploads:** Cloudinary with server-side MIME/magic-byte validation
+- **Testing:** Native Node.js Test Runner (`node --test`)
 
 ---
 
@@ -143,26 +187,30 @@ Offertrust/
 
 ### 1. Installation
 ```bash
-git clone https://github.com/NIVION-HUB/Offertrust.git
-cd Offertrust1
+git clone https://github.com/Ghostman012007/Offertrust.git
+cd Offertrust
 npm install
 ```
 
 ### 2. Environment Configuration
-Create a `.env.local` file with the following credentials:
+Create a `.env.local` file in the project root:
 ```env
-# Firebase Configuration
-NEXT_PUBLIC_FIREBASE_API_KEY=your_key
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=offertrust.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=offertrust
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=offertrust.firebasestorage.app
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=930474291734
-NEXT_PUBLIC_FIREBASE_APP_ID=1:930474291734:web:9f07459315417625e33b37
-FIREBASE_PROJECT_ID=offertrust
+# Firebase Client Configuration
+NEXT_PUBLIC_FIREBASE_API_KEY=your_firebase_api_key
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=your_project_id
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your_project.firebasestorage.app
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
+NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
 
-# Google Gemini AI API
-GOOGLE_GENAI_API_KEY=your_gemini_key
-GEMINI_API_KEY=your_gemini_key
+# Google Gemini / Genkit AI
+GOOGLE_GENAI_API_KEY=your_gemini_api_key
+GEMINI_API_KEY=your_gemini_api_key
+
+# Optional: File Uploads (Cloudinary) & Firebase Admin
+CLOUDINARY_CLOUD_NAME=your_cloud_name
+CLOUDINARY_API_KEY=your_cloudinary_key
+CLOUDINARY_API_SECRET=your_cloudinary_secret
 ```
 
 ### 3. Run Development Server
@@ -178,17 +226,4 @@ npm test
 
 ---
 
-## 🏆 Hackathon Alignment Checklist
-
-- [x] **Candidate Portal**: Registration, upload offer letters, track 5 statuses, privacy controls.
-- [x] **HR & Company Portal**: Company domain verification, offer issuance, duplicate offer check.
-- [x] **Offer Verification System**: Unique Offer ID, audit trail, automated authenticity checks.
-- [x] **Transparency Dashboard**: Role & company compensation comparison without exposing PII.
-- [x] **Blacklist & Fraud Reporting**: Community reports, investigations, appeals, blacklist ledger.
-- [x] **AI & Innovation**: Gemini 2.5 Flash fraud detection and OCR compensation parsing.
-- [x] **Automated Testing**: 11 passing automated test suites covering all criteria.
-- [x] **Accessibility**: WCAG 2.1 AA certified markup, ARIA live regions, 4.5:1 contrast ratios.
-
----
-
-*Developed by Team NIVION for PromptWars 2026 (Codex Monarch Community).*
+*OfferTrust — Built for PromptWars 2026 Community Hackathon (Codex Monarch Community | Hack2Skill).*
